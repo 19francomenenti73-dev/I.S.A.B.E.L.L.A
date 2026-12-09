@@ -3,12 +3,12 @@
 const C=Cesium, scene=viewer.scene;
 const button=document.createElement('button');button.textContent='LAB Ray Marching';document.querySelector('header').append(button);
 const status=document.createElement('small');document.querySelector('header').append(status);
-const banner=document.createElement('div');banner.style.cssText='display:none;position:fixed;bottom:48px;left:8px;right:8px;background:#822;color:white;text-align:center;padding:6px;z-index:20';banner.textContent='LAB CAPPI STORICO · 09/12/2026 17:05 UTC · Radar-DPC CC BY-SA 4.0';document.body.append(banner);
+const banner=document.createElement('div');banner.style.cssText='display:none;position:fixed;bottom:48px;left:8px;right:8px;background:#822;color:white;text-align:center;padding:6px;z-index:20';banner.textContent='LAB CAPPI STORICO · 22/11/2026 23:20 UTC · Radar-DPC CC BY-SA 4.0';document.body.append(banner);
 let stage=null, busy=false;
-const origin=C.Cartesian3.fromDegrees(12.688430354811086,48.22656302767452,0);
+const origin=C.Cartesian3.fromDegrees(12.6005,41.7679,0);
 const enu=C.Transforms.eastNorthUpToFixedFrame(origin);
 const inv=C.Matrix4.inverseTransformation(enu,new C.Matrix4());
-const scale=4.5/360000;
+const scale=4.5/48000;
 const local=new C.Matrix4(scale,0,0,0,0,0,scale,0,0,-scale,0,0,0,0,0,1);
 const worldToLocal=C.Matrix4.multiply(local,inv,new C.Matrix4());
 const eyeToLocal=new C.Matrix4();
@@ -32,7 +32,7 @@ button.onclick=async()=>{
  stage=new C.PostProcessStage({name:'iride_lab',fragmentShader,textureScale:1,sampleMode:C.PostProcessStageSampleMode.LINEAR,uniforms:{packedData:canvas.toDataURL(),height:10000*scale,mode:2,pulse:()=>.5+.5*Math.sin(performance.now()*Math.PI*2/3000),eyeToLocal:()=>C.Matrix4.multiply(worldToLocal,viewer.camera.inverseViewMatrix,eyeToLocal)}});
  scene.postProcessStages.add(stage);
  banner.style.display='block';button.textContent='STOP LAB';status.textContent='Ray Marching sperimentale · quote nominali 1–10 km · CAPPI storico reale · posizione originale · griglia locale approssimata';
- viewer.camera.lookAt(C.Cartesian3.fromDegrees(12.688430354811086,48.22656302767452,5000),new C.HeadingPitchRange(0,C.Math.toRadians(-20),350000));viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+ viewer.camera.lookAt(C.Cartesian3.fromDegrees(12.6005,41.7679,5000),new C.HeadingPitchRange(0,C.Math.toRadians(-20),65000));viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
  scene.requestRender();
  }catch(e){stop();status.textContent='LAB: '+e.message;}finally{busy=false;}
 };
