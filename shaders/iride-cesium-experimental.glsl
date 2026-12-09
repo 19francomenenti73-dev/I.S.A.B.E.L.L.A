@@ -144,10 +144,10 @@ void main(){
       .35*boundary
      );
      float glow=mix(.68,1.32,pulse);
-     alpha=(1.-exp(-d*rayStep*1.10))*.45;
-     alpha+=shell*rayStep*.65*glow*smoothstep(17.,23.,v.x);
+     alpha=(1.-exp(-d*rayStep*1.10))*.54;
+     alpha+=shell*rayStep*.76*glow*smoothstep(17.,23.,v.x);
      alpha=clamp(alpha,0.,.19);
-     c=mix(c,vec3(.27,.88,1.),.35);
+     c=mix(c,vec3(.27,.88,1.),.18);
      c*=.85+.75*glow;
     }else{
      // Nuclei progressivamente più compatti.
