@@ -6,7 +6,7 @@ from rasterio.transform import from_bounds
 src=pathlib.Path(sys.argv[1])
 out=pathlib.Path('data/terrain')
 bounds=[11,40.7,14.2,43]
-maxlevel=11
+maxlevel=12
 with rasterio.open(src) as ds:
  for z in range(maxlevel+1):
   nx=2**(z+1); ny=2**z
