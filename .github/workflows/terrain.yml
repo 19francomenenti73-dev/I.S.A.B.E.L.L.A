@@ -1,0 +1,61 @@
+name: Build TINITALY terrain
+on:
+  workflow_dispatch:
+    inputs:
+      dem_url:
+        description: Official INGV GeoTIFF or ZIP download URL covering Lazio
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  terrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install rasterio numpy
+      - name: Download official DEM
+        env:
+          DEM_URL: ${{ inputs.dem_url }}
+        run: |
+          python - <<'PY'
+          import os, urllib.parse, urllib.request, zipfile, pathlib
+          u=os.environ['DEM_URL']
+          p=urllib.parse.urlparse(u)
+          assert p.scheme=='https' and p.hostname and (p.hostname=='ingv.it' or p.hostname.endswith('.ingv.it'))
+          with urllib.request.urlopen(u,timeout=120) as r:
+              final=urllib.parse.urlparse(r.url)
+              assert final.scheme=='https' and final.hostname and (final.hostname=='ingv.it' or final.hostname.endswith('.ingv.it'))
+              with open('dem.download','wb') as f:
+                  import shutil
+                  shutil.copyfileobj(r,f)
+          if zipfile.is_zipfile('dem.download'):
+              with zipfile.ZipFile('dem.download') as z:
+                  names=[n for n in z.namelist() if n.lower().endswith(('.tif','.tiff'))]
+                  assert len(names)==1, 'Expected one GeoTIFF covering Lazio'
+                  with z.open(names[0]) as r,open('dem.tif','wb') as f:
+                      shutil.copyfileobj(r,f)
+          else:
+              pathlib.Path('dem.download').rename('dem.tif')
+          PY
+      - name: Validate coverage and build
+        run: |
+          python - <<'PY'
+          import rasterio
+          from rasterio.warp import transform_bounds
+          with rasterio.open('dem.tif') as d:
+              w,s,e,n=transform_bounds(d.crs,'EPSG:4326',*d.bounds)
+              assert w<=11 and s<=40.7 and e>=14.2 and n>=43, 'DEM does not cover configured region'
+          PY
+          python tools/build_terrain.py dem.tif
+      - name: Publish generated tiles
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add data/terrain
+          git diff --cached --quiet || git commit -m "Generate official INGV terrain tiles"
+          git push
