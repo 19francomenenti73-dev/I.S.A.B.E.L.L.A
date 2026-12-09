@@ -1,11 +1,6 @@
 name: Build TINITALY terrain
 on:
   workflow_dispatch:
-    inputs:
-      dem_url:
-        description: Official INGV GeoTIFF or ZIP URLs, separated by spaces
-        required: true
-        type: string
 permissions:
   contents: write
 jobs:
@@ -18,49 +13,41 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install rasterio numpy
-      - name: Download official DEM
-        env:
-          DEM_URL: ${{ inputs.dem_url }}
+      - name: Discover coverage and download regional DEM
         run: |
           python - <<'PY'
-          import os, urllib.parse, urllib.request, zipfile, pathlib
-          import shutil
-          from rasterio.merge import merge
+          import urllib.request as u, urllib.parse as p, xml.etree.ElementTree as E
           import rasterio
+          from rasterio.warp import transform_bounds
+          from rasterio.merge import merge
+          base='https://tinitaly.pi.ingv.it/TINItaly_1_1/wcs'
+          cid='TINItaly_1_1__tinitaly_dem'
+          def url(params): return base+'?'+p.urlencode(params,doseq=True)
+          common={'service':'WCS','version':'2.0.1','coverageId':cid}
+          root=E.fromstring(u.urlopen(url(dict(common,request='DescribeCoverage')),timeout=90).read())
+          env=next(e for e in root.iter() if e.tag.endswith('}Envelope') and 'axisLabels' in e.attrib)
+          axes=env.attrib['axisLabels'].split()
+          crs=env.attrib['srsName']
+          print('Coverage axes:',axes,'CRS:',crs)
+          assert len(axes)==2
+          w,s,e,n=transform_bounds('EPSG:4326',crs,11,40.7,14.2,43)
           files=[]
-          for i,u in enumerate(os.environ['DEM_URL'].split()):
-              p=urllib.parse.urlparse(u)
-              assert p.scheme=='https' and p.hostname and (p.hostname=='ingv.it' or p.hostname.endswith('.ingv.it'))
-              local=f'dem-{i}.download'
-              with urllib.request.urlopen(u,timeout=120) as r:
-                  final=urllib.parse.urlparse(r.url)
-                  assert final.scheme=='https' and final.hostname and (final.hostname=='ingv.it' or final.hostname.endswith('.ingv.it'))
-                  with open(local,'wb') as f: shutil.copyfileobj(r,f)
-              if zipfile.is_zipfile(local):
-                  with zipfile.ZipFile(local) as z:
-                      for j,n in enumerate(z.namelist()):
-                          if n.lower().endswith(('.tif','.tiff')):
-                              dest=f'dem-{i}-{j}.tif'
-                              with z.open(n) as a,open(dest,'wb') as b: shutil.copyfileobj(a,b)
-                              files.append(dest)
-              else: files.append(local)
-          assert files, 'No DEM files'
+          # bounded requests, native resolution, no external radar calls
+          import math
+          for i in range(math.ceil((e-w)/20000)):
+              for j in range(math.ceil((n-s)/20000)):
+                  x=w+i*20000;y=s+j*20000
+                  q=dict(common,request='GetCoverage',format='image/tiff',subset=[f'{axes[0]}({x},{min(x+20000,e)})',f'{axes[1]}({y},{min(y+20000,n)})'])
+                  f=f'dem-{i}-{j}.tif'
+                  u.urlretrieve(url(q),f)
+                  with rasterio.open(f) as d: assert d.count==1 and d.crs
+                  files.append(f)
           datasets=[rasterio.open(f) for f in files]
-          try:
-              merge(datasets,dst_path='dem.tif',mem_limit=128)
+          try: merge(datasets,dst_path='dem.tif',mem_limit=128)
           finally:
               for d in datasets: d.close()
           PY
-      - name: Validate coverage and build
-        run: |
-          python - <<'PY'
-          import rasterio
-          from rasterio.warp import transform_bounds
-          with rasterio.open('dem.tif') as d:
-              w,s,e,n=transform_bounds(d.crs,'EPSG:4326',*d.bounds)
-              assert w<=11 and s<=40.7 and e>=14.2 and n>=43, 'DEM does not cover configured region'
-          PY
-          python tools/build_terrain.py dem.tif
+      - run: python tools/build_terrain.py dem.tif
       - name: Publish generated tiles
         run: |
           git config user.name github-actions
