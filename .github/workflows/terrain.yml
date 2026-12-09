@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       dem_url:
-        description: Official INGV GeoTIFF or ZIP download URL covering Lazio
+        description: Official INGV GeoTIFF or ZIP URLs, separated by spaces
         required: true
         type: string
 permissions:
@@ -24,23 +24,32 @@ jobs:
         run: |
           python - <<'PY'
           import os, urllib.parse, urllib.request, zipfile, pathlib
-          u=os.environ['DEM_URL']
-          p=urllib.parse.urlparse(u)
-          assert p.scheme=='https' and p.hostname and (p.hostname=='ingv.it' or p.hostname.endswith('.ingv.it'))
-          with urllib.request.urlopen(u,timeout=120) as r:
-              final=urllib.parse.urlparse(r.url)
-              assert final.scheme=='https' and final.hostname and (final.hostname=='ingv.it' or final.hostname.endswith('.ingv.it'))
-              with open('dem.download','wb') as f:
-                  import shutil
-                  shutil.copyfileobj(r,f)
-          if zipfile.is_zipfile('dem.download'):
-              with zipfile.ZipFile('dem.download') as z:
-                  names=[n for n in z.namelist() if n.lower().endswith(('.tif','.tiff'))]
-                  assert len(names)==1, 'Expected one GeoTIFF covering Lazio'
-                  with z.open(names[0]) as r,open('dem.tif','wb') as f:
-                      shutil.copyfileobj(r,f)
-          else:
-              pathlib.Path('dem.download').rename('dem.tif')
+          import shutil
+          from rasterio.merge import merge
+          import rasterio
+          files=[]
+          for i,u in enumerate(os.environ['DEM_URL'].split()):
+              p=urllib.parse.urlparse(u)
+              assert p.scheme=='https' and p.hostname and (p.hostname=='ingv.it' or p.hostname.endswith('.ingv.it'))
+              local=f'dem-{i}.download'
+              with urllib.request.urlopen(u,timeout=120) as r:
+                  final=urllib.parse.urlparse(r.url)
+                  assert final.scheme=='https' and final.hostname and (final.hostname=='ingv.it' or final.hostname.endswith('.ingv.it'))
+                  with open(local,'wb') as f: shutil.copyfileobj(r,f)
+              if zipfile.is_zipfile(local):
+                  with zipfile.ZipFile(local) as z:
+                      for j,n in enumerate(z.namelist()):
+                          if n.lower().endswith(('.tif','.tiff')):
+                              dest=f'dem-{i}-{j}.tif'
+                              with z.open(n) as a,open(dest,'wb') as b: shutil.copyfileobj(a,b)
+                              files.append(dest)
+              else: files.append(local)
+          assert files, 'No DEM files'
+          datasets=[rasterio.open(f) for f in files]
+          try:
+              merge(datasets,dst_path='dem.tif',mem_limit=128)
+          finally:
+              for d in datasets: d.close()
           PY
       - name: Validate coverage and build
         run: |
