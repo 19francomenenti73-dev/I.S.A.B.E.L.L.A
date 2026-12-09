@@ -1,9 +1,9 @@
-// Experimental synthetic-only IRIDE postprocess. No upstream requests.
+// Historical CAPPI IRIDE postprocess. No upstream requests.
 (()=>{
 const C=Cesium, scene=viewer.scene;
 const button=document.createElement('button');button.textContent='LAB Ray Marching';document.querySelector('header').append(button);
 const status=document.createElement('small');document.querySelector('header').append(status);
-const banner=document.createElement('div');banner.style.cssText='display:none;position:fixed;bottom:48px;left:8px;right:8px;background:#822;color:white;text-align:center;padding:6px;z-index:20';banner.textContent='LAB CAPPI STORICO · 22/11/2026 23:20 UTC · Radar-DPC CC BY-SA 4.0';document.body.append(banner);
+const banner=document.createElement('div');banner.style.cssText='display:none;position:fixed;top:48px;right:8px;max-width:48%;background:#822d;color:white;text-align:left;padding:4px 6px;font:10px/1.2 system-ui;border-radius:4px;z-index:20;pointer-events:none';banner.textContent='LAB CAPPI STORICO · 22/11/2026 23:20 UTC · Radar-DPC CC BY-SA 4.0';document.body.append(banner);
 let stage=null, busy=false;
 const origin=C.Cartesian3.fromDegrees(12.6005,41.7679,0);
 const enu=C.Transforms.eastNorthUpToFixedFrame(origin);
@@ -17,13 +17,13 @@ button.onclick=async()=>{
  if(stage){stop();return;}if(busy)return;busy=true;
  try{
  if(!scene.context.webgl2)throw Error('WebGL2 richiesto');
- const response=await fetch('shaders/iride-cesium-experimental.glsl');if(!response.ok)throw Error('Shader HTTP '+response.status);
+ const response=await fetch('shaders/iride-cesium-experimental.glsl?v=31');if(!response.ok)throw Error('Shader HTTP '+response.status);
  const fragmentShader=await response.text();
  const vr=await fetch('data/lab/cappi-real.json');if(!vr.ok)throw Error('CAPPI storico non disponibile');const v=await vr.json();if(v.side!==32||v.layers.length!==10)throw Error('CAPPI non valido');const canvas=document.createElement('canvas');canvas.width=32;canvas.height=320;
  const ctx=canvas.getContext('2d');const img=ctx.createImageData(32,320);
  // Canvas upload flips Y in Cesium; pack bottom-up for shader coordinates.
  for(let z=0;z<32;z++)for(let y=0;y<10;y++)for(let x=0;x<32;x++){
- const code=v.layers[y][z][x];
+ const code=Array.isArray(v.layers[y][z])?v.layers[y][z][x]:v.layers[y][z*32+x];
  const i=((319-z*10-y)*32+x)*4;
  img.data[i]=code;
  img.data[i+1]=code>=2?255:0;img.data[i+3]=255;

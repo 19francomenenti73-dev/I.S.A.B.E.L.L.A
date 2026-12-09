@@ -144,8 +144,8 @@ void main(){
       .35*boundary
      );
      float glow=mix(.68,1.32,pulse);
-     alpha=(1.-exp(-d*rayStep*.30))*.18;
-     alpha+=shell*rayStep*.50*glow;
+     alpha=(1.-exp(-d*rayStep*1.10))*.45;
+     alpha+=shell*rayStep*1.25*glow;
      alpha=clamp(alpha,0.,.19);
      c=mix(c,vec3(.27,.88,1.),.35);
      c*=.85+.75*glow;
@@ -154,9 +154,9 @@ void main(){
      float opacity=v.x<30.?.35:
       v.x<35.?.55:
       v.x<45.?.55:.75;
-     float strength=opacity*1.8;
+     float strength=opacity*4.0;
      alpha=1.-exp(-d*rayStep*strength);
-     alpha=min(alpha,opacity*.35);
+     alpha=min(alpha,opacity*.65);
      float core=smoothstep(30.,45.,v.x);
      c*=1.05+.25*core;
     }
