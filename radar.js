@@ -10,8 +10,29 @@ const volumeStatus=document.createElement('small');document.querySelector('heade
 let volumePrimitive=null, volumeBusy=false;
 const volumeButton=document.createElement('button');volumeButton.textContent='Radar 3D';document.querySelector('header').append(volumeButton);
 let volumeEnabled=true;
-volumeButton.onclick=()=>{volumeEnabled=!volumeEnabled;if(volumePrimitive)volumePrimitive.show=volumeEnabled;volumeButton.textContent=volumeEnabled?'Radar 3D':'Radar 3D OFF';viewer.scene.requestRender();};
+volumeButton.onclick=()=>{volumeEnabled=!volumeEnabled;if(volumePrimitive)volumePrimitive.show=volumeEnabled;syncMode();volumeButton.textContent=volumeEnabled?'Radar 3D':'Radar 3D OFF';viewer.scene.requestRender();};
 function radarColor(dbz){return Cesium.Color.fromCssColorString(dbz>=55?'#d928d9':dbz>=45?'#ed3030':dbz>=35?'#ff9b20':dbz>=25?'#e7e83c':'#36c9a1').withAlpha(0.32);}
+
+let isoMode=true, isoPrimitive=null, testIso=null, testActive=false;
+const modeButton=document.createElement('button');modeButton.textContent='Ologramma / strati';document.querySelector('header').append(modeButton);
+function syncMode(){if(volumePrimitive)volumePrimitive.show=volumeEnabled&&!testActive&&!isoMode;if(isoPrimitive)isoPrimitive.show=volumeEnabled&&!testActive&&isoMode;if(testIso)testIso.show=testActive&&isoMode;}
+modeButton.onclick=()=>{isoMode=!isoMode;syncMode();viewer.scene.requestRender();};
+function isoMeshes(n,levels,point,value){
+ const out=[], offsets=[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]], tetra=[[0,5,1,6],[0,1,2,6],[0,2,3,6],[0,3,7,6],[0,7,4,6],[0,4,5,6]];
+ for(const threshold of [20,35,45,55]){
+ const pos=[];
+ function triangle(a,b,c){for(const p of [a,b,c])pos.push(p.x,p.y,p.z);}
+ for(let z=0;z<levels-1;z++)for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++){
+ const vals=offsets.map(o=>value(x+o[0],y+o[1],z+o[2]));if(vals.some(v=>!Number.isFinite(v))||Math.min(...vals)>=threshold||Math.max(...vals)<threshold)continue;
+ const pts=offsets.map(o=>point(x+o[0],y+o[1],z+o[2]));
+ const edge=(a,b)=>Cesium.Cartesian3.lerp(pts[a],pts[b],(threshold-vals[a])/(vals[b]-vals[a]),new Cesium.Cartesian3());
+ for(const t of tetra){const a=t.filter(i=>vals[i]>=threshold),b=t.filter(i=>vals[i]<threshold);if(a.length===1)triangle(...b.map(j=>edge(a[0],j)));else if(b.length===1)triangle(...a.map(j=>edge(b[0],j)));else if(a.length===2){const p=edge(a[0],b[0]),q=edge(a[0],b[1]),r=edge(a[1],b[0]),s=edge(a[1],b[1]);triangle(p,q,r);triangle(q,s,r);}}
+ }
+ if(pos.length){const geometry=new Cesium.Geometry({attributes:{position:new Cesium.GeometryAttribute({componentDatatype:Cesium.ComponentDatatype.DOUBLE,componentsPerAttribute:3,values:new Float64Array(pos)})},primitiveType:Cesium.PrimitiveType.TRIANGLES,boundingSphere:Cesium.BoundingSphere.fromVertices(pos)});out.push(new Cesium.GeometryInstance({geometry,attributes:{color:Cesium.ColorGeometryInstanceAttribute.fromColor(radarColor(threshold).withAlpha(threshold===20?.12:.28))}}));}
+ }return out;
+}
+function makeIso(instances){return instances.length?viewer.scene.primitives.add(new Cesium.Primitive({geometryInstances:instances,appearance:new Cesium.PerInstanceColorAppearance({flat:true,translucent:true,closed:false}),asynchronous:false})):null;}
+
 async function refreshVolumes(){
  if(volumeBusy)return;volumeBusy=true;
  try{
@@ -19,7 +40,7 @@ async function refreshVolumes(){
  const get=async p=>{const r=await fetch(base+p,{cache:'no-cache'});if(!r.ok)throw Error('CAPPI HTTP '+r.status);return r.json();};
  const m=await get('manifest.json');
  if(m.status!=='ok'||!Number.isFinite(Date.parse(m.timestamp))||Date.now()-Date.parse(m.timestamp)>5400000)throw Error('CAPPI non disponibili o obsoleti');
- const instances=[];let count=0,missing=0;
+ const instances=[],isos=[];let count=0,missing=0;
  for(const [id,file] of Object.entries(m.cells||{})){
  if(!/^[A-Za-z0-9_-]+\.json$/.test(file))continue;
  const v=await get(file);if(v.track_id!==id||v.timestamp!==m.timestamp||v.base_timestamp!==m.base_timestamp)continue;
@@ -34,13 +55,14 @@ async function refreshVolumes(){
  const p=[g[y][x],g[y][x+1],g[y+1][x+1],g[y+1][x]];
  if(Math.max(...p.map(q=>q[0]))<region.west||Math.min(...p.map(q=>q[0]))>region.east||Math.max(...p.map(q=>q[1]))<region.south||Math.min(...p.map(q=>q[1]))>region.north)continue;
  instances.push(new Cesium.GeometryInstance({geometry:new Cesium.PolygonGeometry({polygonHierarchy:new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(p.flat())),height:h,extrudedHeight:h-180,vertexFormat:Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT}),attributes:{color:Cesium.ColorGeometryInstanceAttribute.fromColor(radarColor(dbz))}}));used=true;
- }}if(used)count++;
+ }}if(used){count++;isos.push(...isoMeshes(n,10,(x,y,z)=>{const p=[g[y][x],g[y][x+1],g[y+1][x],g[y+1][x+1]];return Cesium.Cartesian3.fromDegrees(p.reduce((a,b)=>a+b[0],0)/4,p.reduce((a,b)=>a+b[1],0)/4,v.altitudes_m[z]);},(x,y,z)=>{const code=v.layers[z]?.[y]?.[x];return code>=2&&code<=246?(code-2)/2-32:NaN;}));}
  }
  if(volumePrimitive){viewer.scene.primitives.remove(volumePrimitive);volumePrimitive=null;}
  if(instances.length){volumePrimitive=viewer.scene.primitives.add(new Cesium.Primitive({geometryInstances:instances,appearance:new Cesium.PerInstanceColorAppearance({flat:true,translucent:true,closed:false}),asynchronous:true,show:volumeEnabled}));}
- volumeStatus.textContent='CAPPI Radar-DPC · CC BY-SA 4.0 · '+m.timestamp+' · '+count+' volumi regionali · soglia 20 dBZ · quote nominali, datum da verificare'+(missing?' · '+missing+' griglie senza georeferenziazione escluse':'');
- }catch(e){if(volumePrimitive){viewer.scene.primitives.remove(volumePrimitive);volumePrimitive=null;}volumeStatus.textContent='Radar 3D: '+e.message;}finally{volumeBusy=false;viewer.scene.requestRender();}
+ if(isoPrimitive)viewer.scene.primitives.remove(isoPrimitive);isoPrimitive=makeIso(isos);syncMode();
+ volumeStatus.textContent='CAPPI Radar-DPC · CC BY-SA 4.0 · '+m.timestamp+' · '+count+' volumi regionali · soglia 20 dBZ · isosuperfici interpolate · quote nominali, datum da verificare'+(missing?' · '+missing+' griglie senza georeferenziazione escluse':'');
+ }catch(e){if(isoPrimitive){viewer.scene.primitives.remove(isoPrimitive);isoPrimitive=null;}if(volumePrimitive){viewer.scene.primitives.remove(volumePrimitive);volumePrimitive=null;}volumeStatus.textContent='Radar 3D: '+e.message;}finally{volumeBusy=false;viewer.scene.requestRender();}
 }
 refreshRadar();refreshVolumes();setInterval(refreshRadar,300000);setInterval(refreshVolumes,300000);
 
-(()=>{let test=null;const b=document.createElement('button');b.textContent='TEST radar 3D';document.querySelector('header').append(b);const label=document.createElement('div');label.style.cssText='position:fixed;bottom:48px;left:8px;right:8px;background:#822;color:white;padding:5px;font:11px system-ui;text-align:center;border-radius:4px;z-index:10;display:none';label.textContent='SIMULAZIONE GRAFICA — NON DATI METEO';document.body.append(label);b.onclick=()=>{if(test){viewer.scene.primitives.remove(test);test=null;label.style.display='none';radarEntities.show=true;if(volumePrimitive)volumePrimitive.show=volumeEnabled;return;}const instances=[];for(let k=1;k<=10;k++)for(let y=-7;y<=7;y++)for(let x=-7;x<=7;x++){const d=Math.hypot(x-k*.18,y);const dbz=65-d*5-k*2;if(dbz<20)continue;const lon=12.65+x*.025,lat=41.9+y*.019;instances.push(new Cesium.GeometryInstance({geometry:new Cesium.RectangleGeometry({rectangle:Cesium.Rectangle.fromDegrees(lon-.0125,lat-.0095,lon+.0125,lat+.0095),height:k*1000,extrudedHeight:k*1000-180,vertexFormat:Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT}),attributes:{color:Cesium.ColorGeometryInstanceAttribute.fromColor(radarColor(dbz))}}));}test=viewer.scene.primitives.add(new Cesium.Primitive({geometryInstances:instances,appearance:new Cesium.PerInstanceColorAppearance({flat:true,translucent:true}),asynchronous:true}));radarEntities.show=false;if(volumePrimitive)volumePrimitive.show=false;label.style.display='block';document.querySelector('header').classList.add('collapsed');viewer.camera.lookAt(Cesium.Cartesian3.fromDegrees(12.65,41.9,5000),new Cesium.HeadingPitchRange(0,Cesium.Math.toRadians(-20),65000));viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);};viewer.scene.preRender.addEventListener(()=>{if(test&&volumePrimitive)volumePrimitive.show=false;});})();
+(()=>{let test=null;const b=document.createElement('button');b.textContent='TEST radar 3D';document.querySelector('header').append(b);const label=document.createElement('div');label.style.cssText='position:fixed;bottom:48px;left:8px;right:8px;background:#822;color:white;padding:5px;font:11px system-ui;text-align:center;border-radius:4px;z-index:10;display:none';label.textContent='SIMULAZIONE GRAFICA — NON DATI METEO';document.body.append(label);b.onclick=()=>{if(test){viewer.scene.primitives.remove(test);test=null;if(testIso){viewer.scene.primitives.remove(testIso);testIso=null;}testActive=false;syncMode();label.style.display='none';radarEntities.show=true;syncMode();return;}const instances=[];for(let k=1;k<=10;k++)for(let y=-7;y<=7;y++)for(let x=-7;x<=7;x++){const d=Math.hypot(x-k*.18,y);const dbz=65-d*5-k*2;if(dbz<20)continue;const lon=12.65+x*.025,lat=41.9+y*.019;instances.push(new Cesium.GeometryInstance({geometry:new Cesium.RectangleGeometry({rectangle:Cesium.Rectangle.fromDegrees(lon-.0125,lat-.0095,lon+.0125,lat+.0095),height:k*1000,extrudedHeight:k*1000-180,vertexFormat:Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT}),attributes:{color:Cesium.ColorGeometryInstanceAttribute.fromColor(radarColor(dbz))}}));}test=viewer.scene.primitives.add(new Cesium.Primitive({geometryInstances:instances,appearance:new Cesium.PerInstanceColorAppearance({flat:true,translucent:true}),asynchronous:true}));testActive=true;testIso=makeIso(isoMeshes(17,10,(x,y,z)=>Cesium.Cartesian3.fromDegrees(12.65+(x-8)*.025,41.9+(y-8)*.019,(z+1)*1000),(x,y,z)=>65-Math.hypot(x-8-(z+1)*.18,y-8)*5-(z+1)*2));syncMode();radarEntities.show=false;if(volumePrimitive)volumePrimitive.show=false;label.style.display='block';document.querySelector('header').classList.add('collapsed');viewer.camera.lookAt(Cesium.Cartesian3.fromDegrees(12.65,41.9,5000),new Cesium.HeadingPitchRange(0,Cesium.Math.toRadians(-20),65000));viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);};viewer.scene.preRender.addEventListener(()=>{if(test){test.show=!isoMode;syncMode();}});})();
