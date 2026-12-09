@@ -17,7 +17,7 @@ button.onclick=async()=>{
  if(stage){stop();return;}if(busy)return;busy=true;
  try{
  if(!scene.context.webgl2)throw Error('WebGL2 richiesto');
- const response=await fetch('shaders/iride-cesium-experimental.glsl?v=31');if(!response.ok)throw Error('Shader HTTP '+response.status);
+ const response=await fetch('shaders/iride-cesium-experimental.glsl?v=33');if(!response.ok)throw Error('Shader HTTP '+response.status);
  const fragmentShader=await response.text();
  const vr=await fetch('data/lab/cappi-real.json');if(!vr.ok)throw Error('CAPPI storico non disponibile');const v=await vr.json();if(v.side!==32||v.layers.length!==10)throw Error('CAPPI non valido');const canvas=document.createElement('canvas');canvas.width=32;canvas.height=320;
  const ctx=canvas.getContext('2d');const img=ctx.createImageData(32,320);
@@ -32,7 +32,7 @@ button.onclick=async()=>{
  stage=new C.PostProcessStage({name:'iride_lab',fragmentShader,textureScale:1,sampleMode:C.PostProcessStageSampleMode.LINEAR,uniforms:{packedData:canvas.toDataURL(),height:10000*scale,mode:2,pulse:()=>.5+.5*Math.sin(performance.now()*Math.PI*2/3000),eyeToLocal:()=>C.Matrix4.multiply(worldToLocal,viewer.camera.inverseViewMatrix,eyeToLocal)}});
  scene.postProcessStages.add(stage);
  banner.style.display='block';button.textContent='STOP LAB';status.textContent='Ray Marching sperimentale · quote nominali 1–10 km · CAPPI storico reale · posizione originale · griglia locale approssimata';
- viewer.camera.lookAt(C.Cartesian3.fromDegrees(12.6005,41.7679,5000),new C.HeadingPitchRange(0,C.Math.toRadians(-20),65000));viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+ viewer.camera.lookAt(C.Cartesian3.fromDegrees(12.6005,41.7679,5000),new C.HeadingPitchRange(0,C.Math.toRadians(-35),65000));viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
  scene.requestRender();
  }catch(e){stop();status.textContent='LAB: '+e.message;}finally{busy=false;}
 };

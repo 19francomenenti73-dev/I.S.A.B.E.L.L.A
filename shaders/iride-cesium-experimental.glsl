@@ -75,7 +75,7 @@ void main(){
  vec3 lo=min(a,b),hi=max(a,b);
  float start=max(0.,max(lo.x,max(lo.y,lo.z)));
  float finish=min(hi.x,min(hi.y,hi.z));
- float depth=czm_readDepth(depthTexture,v_textureCoordinates);
+ float depth=czm_unpackDepth(texture(depthTexture,v_textureCoordinates));
  if(depth>0. && depth<1.){
  vec4 hit=czm_windowToEyeCoordinates(gl_FragCoord.xy,depth);
  vec3 localHit=(eyeToLocal*vec4(hit.xyz/hit.w,1.)).xyz;
@@ -92,7 +92,7 @@ void main(){
    float edge=smoothstep(
     0.,.12,min(2.25-abs(p.x),2.25-abs(p.z))
    );
-   float valid=smoothstep(.65,.99,v.y);
+   float valid=smoothstep(.85,.995,v.y);
    float alpha=0.;
    vec3 c=palette(max(v.x,15.));
    if(mode==0){
@@ -128,7 +128,7 @@ void main(){
     }
    }else{
     // V17: blu e verde pulsanti, nuclei stabili.
-    float d=density(v.x);
+    float d=density(v.x)*smoothstep(17.,23.,v.x);
     vec3 g=gradientAt(p);
     vec3 n=normalize(g+vec3(.0001));
     float rim=pow(
@@ -145,7 +145,7 @@ void main(){
      );
      float glow=mix(.68,1.32,pulse);
      alpha=(1.-exp(-d*rayStep*1.10))*.45;
-     alpha+=shell*rayStep*1.25*glow;
+     alpha+=shell*rayStep*.65*glow*smoothstep(17.,23.,v.x);
      alpha=clamp(alpha,0.,.19);
      c=mix(c,vec3(.27,.88,1.),.35);
      c*=.85+.75*glow;
@@ -154,11 +154,11 @@ void main(){
      float opacity=v.x<30.?.35:
       v.x<35.?.55:
       v.x<45.?.55:.75;
-     float strength=opacity*4.0;
+     float strength=opacity*7.0;
      alpha=1.-exp(-d*rayStep*strength);
      alpha=min(alpha,opacity*.65);
      float core=smoothstep(30.,45.,v.x);
-     c*=1.05+.25*core;
+     c*= (.70+.30*abs(dot(n,normalize(vec3(-.4,.8,.6)))))*(1.05+.25*core);
     }
    }
    alpha=clamp(alpha*edge*valid,0.,.85);
