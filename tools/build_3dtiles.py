@@ -17,10 +17,13 @@ def elevation(lon,lat):
  u=min(64,max(0,round(((lon+180)/d-x)*64)));v=min(64,max(0,round(((90-lat)/d-y)*64)))
  return float(a[v,u])
 def glb(p,verts):
- a=np.asarray(verts,dtype='<f4');raw=a.tobytes()
- doc=dict(asset={'version':'2.0'},buffers=[{'byteLength':len(raw)}],bufferViews=[{'buffer':0,'byteLength':len(raw),'target':34962}],accessors=[{'bufferView':0,'componentType':5126,'count':len(a),'type':'VEC3','min':a.min(0).tolist(),'max':a.max(0).tolist()}],materials=[{'doubleSided':True,'pbrMetallicRoughness':{'baseColorFactor':[.66,.59,.51,1],'metallicFactor':0,'roughnessFactor':1}}],meshes=[{'primitives':[{'attributes':{'POSITION':0},'material':0}]}],nodes=[{'mesh':0}],scenes=[{'nodes':[0]}],scene=0)
+ a,idx=np.unique(np.asarray(verts,dtype='<f4'),axis=0,return_inverse=True)
+ idx=idx.astype('<u2' if len(a)<=65536 else '<u4')
+ pos=a.tobytes();raw=pos+idx.tobytes();raw+=b'\0'*(-len(raw)%4)
+ doc=dict(asset={'version':'2.0'},buffers=[{'byteLength':len(raw)}],bufferViews=[{'buffer':0,'byteLength':len(pos),'target':34962},{'buffer':0,'byteOffset':len(pos),'byteLength':idx.nbytes,'target':34963}],accessors=[{'bufferView':0,'componentType':5126,'count':len(a),'type':'VEC3','min':a.min(0).tolist(),'max':a.max(0).tolist()},{'bufferView':1,'componentType':5123 if idx.itemsize==2 else 5125,'count':len(idx),'type':'SCALAR'}],materials=[{'doubleSided':True,'pbrMetallicRoughness':{'baseColorFactor':[.66,.59,.51,1],'metallicFactor':0,'roughnessFactor':1}}],meshes=[{'primitives':[{'attributes':{'POSITION':0},'indices':1,'material':0}]}],nodes=[{'mesh':0}],scenes=[{'nodes':[0]}],scene=0)
  j=json.dumps(doc,separators=(',',':')).encode();j+=b' '*(-len(j)%4)
  p.write_bytes(struct.pack('<4sII',b'glTF',2,28+len(j)+len(raw))+struct.pack('<I4s',len(j),b'JSON')+j+struct.pack('<I4s',len(raw),b'BIN\0')+raw)
+
 children=[]
 for f in sorted(src.glob('*_*.json')):
  rows=json.loads(f.read_text());x,y=map(int,f.stem.split('_'));lon=(x+.5)/50;lat=(y+.5)/50
