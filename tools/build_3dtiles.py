@@ -3,7 +3,9 @@ import numpy as np
 from pyproj import Transformer
 from shapely.geometry import Polygon
 from shapely.ops import triangulate
-import rasterio
+from functools import lru_cache
+@lru_cache(maxsize=256)
+def read_dem(p): return np.fromfile(p,dtype='<f4').reshape(65,65)
 src=pathlib.Path('data/buildings')
 out=pathlib.Path('data/buildings3d');out.mkdir(exist_ok=True)
 ecef=Transformer.from_crs(4979,4978,always_xy=True)
@@ -11,7 +13,7 @@ def elevation(lon,lat):
  z=12; d=180/2**z;x=math.floor((lon+180)/d);y=math.floor((90-lat)/d)
  p=pathlib.Path(f'data/terrain/{z}/{x}/{y}.bin')
  if not p.exists():return None
- a=np.fromfile(p,dtype='<f4').reshape(65,65)
+ a=read_dem(p)
  u=min(64,max(0,round(((lon+180)/d-x)*64)));v=min(64,max(0,round(((90-lat)/d-y)*64)))
  return float(a[v,u])
 def glb(p,verts):
