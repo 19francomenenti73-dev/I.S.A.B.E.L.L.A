@@ -29,10 +29,10 @@ button.onclick=async()=>{
  img.data[i+1]=255;img.data[i+3]=255;
  }
  ctx.putImageData(img,0,0);
- stage=new C.PostProcessStage({name:'iride_lab',fragmentShader,textureScale:1,sampleMode:C.PostProcessStageSampleMode.LINEAR,uniforms:{packedData:canvas.toDataURL(),height:80000*scale,mode:2,pulse:()=>.5+.5*Math.sin(performance.now()*Math.PI*2/3000),eyeToLocal:()=>C.Matrix4.multiply(worldToLocal,viewer.camera.inverseViewMatrix,eyeToLocal)}});
+ stage=new C.PostProcessStage({name:'iride_lab',fragmentShader,textureScale:1,sampleMode:C.PostProcessStageSampleMode.LINEAR,uniforms:{packedData:canvas.toDataURL(),height:10000*scale,mode:2,pulse:()=>.5+.5*Math.sin(performance.now()*Math.PI*2/3000),eyeToLocal:()=>C.Matrix4.multiply(worldToLocal,viewer.camera.inverseViewMatrix,eyeToLocal)}});
  scene.postProcessStages.add(stage);
- banner.style.display='block';button.textContent='STOP LAB';status.textContent='Ray Marching sperimentale · verticale grafica ×8 · texture sintetica';
- viewer.camera.lookAt(C.Cartesian3.fromDegrees(12.65,41.9,40000),new C.HeadingPitchRange(0,C.Math.toRadians(-20),150000));viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+ banner.style.display='block';button.textContent='STOP LAB';status.textContent='Ray Marching sperimentale · quote nominali 1–10 km · texture sintetica';
+ viewer.camera.lookAt(C.Cartesian3.fromDegrees(12.65,41.9,5000),new C.HeadingPitchRange(0,C.Math.toRadians(-20),85000));viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
  scene.requestRender();
  }catch(e){stop();status.textContent='LAB: '+e.message;}finally{busy=false;}
 };
