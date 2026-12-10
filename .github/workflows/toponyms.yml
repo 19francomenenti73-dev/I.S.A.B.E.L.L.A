@@ -1,0 +1,23 @@
+name: Build regional toponyms
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install osmium
+      - run: curl --fail --retry 3 -L https://download.geofabrik.de/europe/italy/centro-latest.osm.pbf -o centro-latest.osm.pbf
+      - run: python tools/build_toponyms.py
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add data/toponyms
+          git diff --cached --quiet || git commit -m "Generate regional OSM toponyms"
+          git push
