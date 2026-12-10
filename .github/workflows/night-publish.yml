@@ -1,0 +1,34 @@
+name: Night Lab - publish existing tiles
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: night-inventory
+          run-id: 48548629896
+          github-token: ${{ github.token }}
+          path: /tmp/night
+      - run: |
+          mkdir -p data/night
+          cp -r /tmp/night/night-output/tiles data/night/
+          cp /tmp/night/night-output/{lighting.geojson,LICENSE.txt,tiles-manifest.json} data/night/
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('data/night/tiles-manifest.json')
+          m=json.loads(p.read_text())
+          m['keys']=[str(x.relative_to(p.parent/'tiles').with_suffix('')) for x in (p.parent/'tiles').rglob('*.png')]
+          assert len(m['keys'])==sum(m['counts'].values())
+          p.write_text(json.dumps(m))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/night
+          git commit -m "Publish validated OSM lighting tiles"
+          git push
