@@ -45,7 +45,7 @@ scene.renderError.addEventListener((s,e)=>{if(stage){stop();status.textContent='
 
  // Live CAPPI: reuse the same shader and selector; no new upstream acquisitions.
  const live=new Map();let liveBusy=false,liveStamp='',liveExpiry=0,shaderPromise;
- const liveStatus=document.createElement('small');document.querySelector('header').append(liveStatus);
+ const liveStatus=document.createElement('small');document.querySelector('header').append(liveStatus);const liveBadge=document.createElement('div');liveBadge.style.cssText='position:fixed;top:48px;right:8px;max-width:48%;background:#243d50dd;color:white;padding:4px 6px;font:10px/1.2 system-ui;border-radius:4px;z-index:19;pointer-events:none';document.body.append(liveBadge);liveBadge.textContent='IRIDE · acquisizione CAPPI';
  function removeLive(id){const a=live.get(id);if(!a)return;scene.postProcessStages.remove(a.stage);if(a.ground)scene.groundPrimitives.remove(a.ground);live.delete(id);}
  function clearLive(){for(const id of live.keys())removeLive(id);liveStamp='';}
  window.irideLiveSync=()=>{for(const a of live.values()){const show=volumeEnabled&&!stage&&!testActive&&Date.now()<liveExpiry;a.stage.enabled=show;if(a.ground)a.ground.show=show;}scene.requestRender();};
@@ -77,9 +77,9 @@ scene.renderError.addEventListener((s,e)=>{if(stage){stop();status.textContent='
  if(entries.length){if(!scene.context.webgl2)throw Error('WebGL2 richiesto');shaderPromise??=fetch('shaders/iride-cesium-experimental.glsl?v=37').then(r=>{if(!r.ok)throw Error('shader');return r.text();}).catch(e=>{shaderPromise=null;throw e;});const shader=await shaderPromise;
  for(const [id,file] of entries){try{if(!/^[A-Za-z0-9_-]+\.json$/.test(file))throw Error('nome file');const v=await get(file);if(v.track_id!==id||v.timestamp!==m.timestamp||v.base_timestamp!==m.base_timestamp)throw Error('timestamp');const a=buildLive(v,shader);if(a)next.set(id,a);}catch(e){rejected++;}}
  }
- clearLive();for(const [id,a] of next)live.set(id,a);liveStamp=stamp;window.irideLiveSync();liveStatus.textContent='CAPPI Radar-DPC CC BY-SA 4.0 · '+m.timestamp+' · '+live.size+' volumi · quote nominali 1–10 km · interpolazione grafica, griglia locale affine · datum verticale da verificare'+(rejected?' · '+rejected+' file esclusi':'');
- }catch(e){clearLive();liveStatus.textContent='CAPPI live: '+e.message;}finally{liveBusy=false;scene.requestRender();}}
- scene.preRender.addEventListener(()=>{for(const a of live.values()){const show=volumeEnabled&&!stage&&!testActive&&Date.now()<liveExpiry;if(a.stage.enabled!==show)a.stage.enabled=show;if(a.ground&&a.ground.show!==show)a.ground.show=show;}});
+ clearLive();for(const [id,a] of next)live.set(id,a);liveStamp=stamp;window.irideLiveSync();liveBadge.textContent='IRIDE · '+live.size+' volumi CAPPI · '+new Date(t).toISOString().slice(11,16)+' UTC · Radar-DPC CC BY-SA 4.0';liveStatus.textContent='CAPPI Radar-DPC CC BY-SA 4.0 · '+m.timestamp+' · '+live.size+' volumi · quote nominali 1–10 km · interpolazione grafica, griglia locale affine · datum verticale da verificare'+(rejected?' · '+rejected+' file esclusi':'');
+ }catch(e){clearLive();liveBadge.textContent='IRIDE · CAPPI non disponibili';liveStatus.textContent='CAPPI live: '+e.message;}finally{liveBusy=false;scene.requestRender();}}
+ scene.preRender.addEventListener(()=>{liveBadge.style.display=stage||testActive||!volumeEnabled?'none':'block';if(Date.now()>=liveExpiry&&liveExpiry)liveBadge.textContent='IRIDE · CAPPI scaduti';for(const a of live.values()){const show=volumeEnabled&&!stage&&!testActive&&Date.now()<liveExpiry;if(a.stage.enabled!==show)a.stage.enabled=show;if(a.ground&&a.ground.show!==show)a.ground.show=show;}});
  scene.renderError.addEventListener((s,e)=>{if(live.size){clearLive();liveStatus.textContent='CAPPI live disattivato: '+e.message;}});
  refreshLive();setInterval(refreshLive,300000);
 
