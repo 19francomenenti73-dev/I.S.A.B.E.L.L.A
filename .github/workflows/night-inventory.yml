@@ -1,0 +1,24 @@
+name: Night Lab - OSM inventory
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install osmium
+      - run: curl --fail --location --retry 3 https://download.geofabrik.de/europe/italy/centro-latest.osm.pbf -o /tmp/centro.osm.pbf
+      - run: |
+          python tools/night_inventory.py /tmp/centro.osm.pbf night-inventory.json
+          cat night-inventory.json
+          cat night-inventory.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: night-inventory
+          path: night-inventory.json
