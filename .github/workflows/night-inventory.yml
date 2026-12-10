@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install osmium
+      - run: pip install osmium Pillow
       - run: curl --fail --location --retry 3 https://download.geofabrik.de/europe/italy/centro-latest.osm.pbf -o /tmp/centro.osm.pbf
       - run: |
           python tools/night_inventory.py /tmp/centro.osm.pbf night-inventory.json
@@ -21,6 +21,9 @@ jobs:
       - run: |
           python tools/night_extract.py /tmp/centro.osm.pbf
           cat night-output/report.json >> "$GITHUB_STEP_SUMMARY"
+      - run: |
+          python tools/night_tiles.py
+          cat night-output/tiles-manifest.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: night-inventory
