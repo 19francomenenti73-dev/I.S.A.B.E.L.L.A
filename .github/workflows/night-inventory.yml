@@ -18,7 +18,12 @@ jobs:
           python tools/night_inventory.py /tmp/centro.osm.pbf night-inventory.json
           cat night-inventory.json
           cat night-inventory.json >> "$GITHUB_STEP_SUMMARY"
+      - run: |
+          python tools/night_extract.py /tmp/centro.osm.pbf
+          cat night-output/report.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: night-inventory
-          path: night-inventory.json
+          path: |
+            night-inventory.json
+            night-output/
