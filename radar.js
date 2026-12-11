@@ -3,9 +3,36 @@ const irideBase='https://raw.githubusercontent.com/19francomenenti73-dev/Iride/m
 const radarEntities=new Cesium.CustomDataSource('IRIDE');viewer.dataSources.add(radarEntities);
 const radarStatus=document.createElement('small');document.querySelector('header').append(radarStatus);
 let radarLayer=null;
+
+ // Independent observed 2D radar. IRIDE PNG uses EPSG:3857, so use a one-tile WebMercator scheme.
+ let overlayStamp='', overlayBusy=false, overlayEnabled=true;
+ const overlayButton=document.createElement('button');overlayButton.textContent='Radar 2D ON';document.querySelector('header').append(overlayButton);
+ const overlayStatus=document.createElement('small');document.querySelector('header').append(overlayStatus);
+ overlayButton.onclick=()=>{overlayEnabled=!overlayEnabled;if(radarLayer)radarLayer.show=overlayEnabled;overlayButton.textContent='Radar 2D '+(overlayEnabled?'ON':'OFF');viewer.scene.requestRender();};
+ async function refreshObservedOverlay(d){
+ if(overlayBusy)return;overlayBusy=true;
+ try{
+ const o=d.radar_overlay,t=Date.parse(d.timestamp);
+ if(!o||o.image!=='data/iride_radar.png'||!Number.isFinite(t)||Date.now()-t>5400000||t>Date.now()+300000)throw Error('raster assente o scaduto');
+ const [[south,west],[north,east]]=o.bounds;
+ if(![south,west,north,east].every(Number.isFinite)||south>=north||west>=east||south< -85||north>85||west< -180||east>180)throw Error('bounds non validi');
+ if(overlayStamp===d.timestamp&&radarLayer)return;
+ const projection=new Cesium.WebMercatorProjection();
+ const sw=projection.project(Cesium.Cartographic.fromDegrees(west,south)),ne=projection.project(Cesium.Cartographic.fromDegrees(east,north));
+ const scheme=new Cesium.WebMercatorTilingScheme({numberOfLevelZeroTilesX:1,numberOfLevelZeroTilesY:1,rectangleSouthwestInMeters:new Cesium.Cartesian2(sw.x,sw.y),rectangleNortheastInMeters:new Cesium.Cartesian2(ne.x,ne.y)});
+ const url=irideBase+'iride_radar.png?t='+encodeURIComponent(d.timestamp);
+ const image=await Cesium.Resource.fetchImage({url});
+ if(!image)throw Error('PNG non disponibile');
+ const provider={tilingScheme:scheme,rectangle:scheme.rectangle,tileWidth:image.width,tileHeight:image.height,minimumLevel:0,maximumLevel:0,hasAlphaChannel:true,errorEvent:new Cesium.Event(),credit:new Cesium.Credit(d.source?.provider==='Radar-DPC'?'Radar-DPC CC BY-SA 4.0 · I.R.I.D.E.':'EUMETNET OPERA CC BY 4.0 · I.R.I.D.E.',true),requestImage:()=>Promise.resolve(image),getTileCredits:()=>undefined,pickFeatures:()=>undefined};
+ const next=viewer.imageryLayers.addImageryProvider(provider);next.alpha=.75;next.show=overlayEnabled;
+ if(radarLayer)viewer.imageryLayers.remove(radarLayer);radarLayer=next;overlayStamp=d.timestamp;
+ overlayStatus.textContent='Radar 2D · '+d.timestamp+' · '+(d.source?.provider==='Radar-DPC'?'Radar-DPC CC BY-SA 4.0':'EUMETNET OPERA CC BY 4.0');
+ }catch(e){if(radarLayer){viewer.imageryLayers.remove(radarLayer);radarLayer=null;}overlayStamp='';overlayStatus.textContent='Radar 2D non disponibile: '+e.message;}finally{overlayBusy=false;viewer.scene.requestRender();}
+ }
+
 const region={west:10.5,east:15,south:40.5,north:43.3};
 function regional(c){const p=[[c.lat,c.lon],...(c.perimeter||[])].filter(x=>Array.isArray(x)&&x.length>=2&&x.every(Number.isFinite));return p.length&&Math.min(...p.map(x=>x[0]))<=region.north&&Math.max(...p.map(x=>x[0]))>=region.south&&Math.min(...p.map(x=>x[1]))<=region.east&&Math.max(...p.map(x=>x[1]))>=region.west}
-async function refreshRadar(){try{const res=await fetch(irideBase+'iride.json',{cache:'no-cache'});if(!res.ok)throw Error('IRIDE '+res.status);const d=await res.json();if(!Array.isArray(d.cells)||!Number.isFinite(Date.parse(d.timestamp)))throw Error('schema');const cells=d.cells.filter(regional);radarEntities.entities.removeAll();for(const c of cells){radarEntities.entities.add({position:Cesium.Cartesian3.fromDegrees(c.lon,c.lat),point:{pixelSize:12,color:Cesium.Color.CYAN,heightReference:Cesium.HeightReference.CLAMP_TO_GROUND},name:c.id,description:'DBZH max: '+Number(c.max_dbz)+' · centroid radar 2D'});for(const [key,color] of [['real',Cesium.Color.CYAN],['predictive_30m',Cesium.Color.YELLOW],['predictive_60m',Cesium.Color.ORANGE],['predictive_180m',Cesium.Color.RED]]){const v=c.vectors?.[key];if(Array.isArray(v)&&v.length>=2&&v.every(p=>Array.isArray(p)&&p.length>=2&&p.every(Number.isFinite)))radarEntities.entities.add({polyline:{positions:Cesium.Cartesian3.fromDegreesArray(v.flatMap(p=>[p[1],p[0]])),width:3,material:color,clampToGround:true}})}}const age=Math.max(0,Math.round((Date.now()-Date.parse(d.timestamp))/60000));radarStatus.textContent='IRIDE · '+d.timestamp+' · '+age+' min · '+cells.length+' celle nel riquadro Lazio esteso'+(age>60?' · DATI NON RECENTI':'')+' · '+(d.source?.attribution||'EUMETNET OPERA CC BY 4.0');}catch(e){radarStatus.textContent='IRIDE non disponibile; eventuali dati precedenti conservati. '+e.message}}
+async function refreshRadar(){try{const res=await fetch(irideBase+'iride.json',{cache:'no-cache'});if(!res.ok)throw Error('IRIDE '+res.status);const d=await res.json();if(!Array.isArray(d.cells)||!Number.isFinite(Date.parse(d.timestamp)))throw Error('schema');void refreshObservedOverlay(d);const cells=d.cells.filter(regional);radarEntities.entities.removeAll();for(const c of cells){radarEntities.entities.add({position:Cesium.Cartesian3.fromDegrees(c.lon,c.lat),point:{pixelSize:12,color:Cesium.Color.CYAN,heightReference:Cesium.HeightReference.CLAMP_TO_GROUND},name:c.id,description:'DBZH max: '+Number(c.max_dbz)+' · centroid radar 2D'});for(const [key,color] of [['real',Cesium.Color.CYAN],['predictive_30m',Cesium.Color.YELLOW],['predictive_60m',Cesium.Color.ORANGE],['predictive_180m',Cesium.Color.RED]]){const v=c.vectors?.[key];if(Array.isArray(v)&&v.length>=2&&v.every(p=>Array.isArray(p)&&p.length>=2&&p.every(Number.isFinite)))radarEntities.entities.add({polyline:{positions:Cesium.Cartesian3.fromDegreesArray(v.flatMap(p=>[p[1],p[0]])),width:3,material:color,clampToGround:true}})}}const age=Math.max(0,Math.round((Date.now()-Date.parse(d.timestamp))/60000));radarStatus.textContent='IRIDE · '+d.timestamp+' · '+age+' min · '+cells.length+' celle nel riquadro Lazio esteso'+(age>60?' · DATI NON RECENTI':'')+' · '+(d.source?.attribution||'EUMETNET OPERA CC BY 4.0');}catch(e){radarStatus.textContent='IRIDE non disponibile; eventuali dati precedenti conservati. '+e.message}}
 const volumeStatus=document.createElement('small');document.querySelector('header').append(volumeStatus);
 let volumePrimitive=null, volumeBusy=false;
 const volumeButton=document.createElement('button');volumeButton.textContent='Radar 3D';document.querySelector('header').append(volumeButton);
