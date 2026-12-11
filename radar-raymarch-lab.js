@@ -18,7 +18,7 @@ const selector=document.createElement('select');selector.setAttribute('aria-labe
  const ux=b.x-a.x,uy=b.y-a.y,vx=d.x-a.x,vy=d.y-a.y,det=ux*vy-uy*vx;
  if(!Number.isFinite(det)||Math.abs(det)<1)throw Error('griglia degenere');
  const s=4.5/Math.sqrt(Math.abs(det));
- const affine=new C.Matrix4(4.5*vy/det,-4.5*vx/det,0,-2.25-4.5*(vy*a.x-vx*a.y)/det,0,0,s/radarVerticalScale,0,-4.5*uy/det,4.5*ux/det,0,-2.25-4.5*(-uy*a.x+ux*a.y)/det,0,0,0,1);
+ const affine=new C.Matrix4(4.5*vy/det,-4.5*vx/det,0,-2.25-4.5*(vy*a.x-vx*a.y)/det,0,0,s/radarVerticalScale,1000*s*(1-1/radarVerticalScale),-4.5*uy/det,4.5*ux/det,0,-2.25-4.5*(-uy*a.x+ux*a.y)/det,0,0,0,1);
  const transform=C.Matrix4.multiply(affine,inverse,new C.Matrix4()),eye=new C.Matrix4();
  const canvas=document.createElement('canvas');canvas.width=32;canvas.height=320;const ctx=canvas.getContext('2d'),img=ctx.createImageData(32,320),instances=[];let echoes=0;
  for(let k=0;k<10;k++)for(let y=0;y<32;y++)for(let x=0;x<32;x++){const code=v.layers[k]?.[y]?.[x];if(!Number.isInteger(code)||code<0||code>246)throw Error('codifica CAPPI non valida');const i=((319-y*10-k)*32+x)*4;img.data[i]=code;img.data[i+1]=code>=1?255:0;img.data[i+3]=255;if(code>=98)echoes++;if(k===0&&code>=106){const dbz=code/2-33,p=[g[y][x],g[y][x+1],g[y+1][x+1],g[y+1][x]];instances.push(new C.GeometryInstance({geometry:new C.PolygonGeometry({polygonHierarchy:new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(p.flat())),vertexFormat:C.PerInstanceColorAppearance.VERTEX_FORMAT}),attributes:{color:C.ColorGeometryInstanceAttribute.fromColor((dbz>=35?C.Color.ORANGERED:dbz>=30?C.Color.ORANGE:dbz>=25?C.Color.YELLOW:C.Color.CYAN).withAlpha(.28))}}));}}
