@@ -4,7 +4,7 @@ const radarEntities=new Cesium.CustomDataSource('IRIDE');viewer.dataSources.add(
 const radarStatus=document.createElement('small');document.querySelector('header').append(radarStatus);
 let radarLayer=null;
 
- // Independent observed 2D radar. IRIDE PNG uses EPSG:3857, so use a one-tile WebMercator scheme.
+ // Independent observed 2D radar: regional crop reprojected from EPSG:3857 to geographic.
  let overlayStamp='', overlayBusy=false, overlayEnabled=true;
  const overlayButton=document.createElement('button');overlayButton.textContent='Radar 2D ON';document.querySelector('header').append(overlayButton);
  const overlayStatus=document.createElement('small');document.querySelector('header').append(overlayStatus);
@@ -17,13 +17,22 @@ let radarLayer=null;
  const [[south,west],[north,east]]=o.bounds;
  if(![south,west,north,east].every(Number.isFinite)||south>=north||west>=east||south< -85||north>85||west< -180||east>180)throw Error('bounds non validi');
  if(overlayStamp===d.timestamp&&radarLayer)return;
- const projection=new Cesium.WebMercatorProjection();
- const sw=projection.project(Cesium.Cartographic.fromDegrees(west,south)),ne=projection.project(Cesium.Cartographic.fromDegrees(east,north));
- const scheme=new Cesium.WebMercatorTilingScheme({numberOfLevelZeroTilesX:1,numberOfLevelZeroTilesY:1,rectangleSouthwestInMeters:new Cesium.Cartesian2(sw.x,sw.y),rectangleNortheastInMeters:new Cesium.Cartesian2(ne.x,ne.y)});
+ const merc=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
+ const w=Math.max(west,10.5),e=Math.min(east,15),lo=Math.max(south,40.5),hi=Math.min(north,43.3);
+ if(w>=e||lo>=hi)throw Error('raster fuori regione');
  const url=irideBase+'iride_radar.png?t='+encodeURIComponent(d.timestamp);
  const image=await Cesium.Resource.fetchImage({url});
  if(!image)throw Error('PNG non disponibile');
- const provider={tilingScheme:scheme,rectangle:scheme.rectangle,tileWidth:image.width,tileHeight:image.height,minimumLevel:0,maximumLevel:0,hasAlphaChannel:true,errorEvent:new Cesium.Event(),credit:new Cesium.Credit(d.source?.provider==='Radar-DPC'?'Radar-DPC CC BY-SA 4.0 · I.R.I.D.E.':'EUMETNET OPERA CC BY 4.0 · I.R.I.D.E.',true),requestImage:()=>Promise.resolve(image),getTileCredits:()=>undefined,pickFeatures:()=>undefined};
+ const canvas=document.createElement('canvas');canvas.width=768;canvas.height=512;
+ const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+ const sx=(w-west)/(east-west)*image.width,sw=(e-w)/(east-west)*image.width;
+ const span=merc(north)-merc(south);
+ for(let y=0;y<canvas.height;y++){
+ const lat=hi-(hi-lo)*(y+.5)/canvas.height;
+ const sy=(merc(north)-merc(lat))/span*image.height;
+ ctx.drawImage(image,sx,Math.min(image.height-1,Math.max(0,Math.floor(sy))),sw,1,0,y,canvas.width,1);
+ }
+ const provider=await Cesium.SingleTileImageryProvider.fromUrl(canvas.toDataURL('image/png'),{rectangle:Cesium.Rectangle.fromDegrees(w,lo,e,hi),credit:new Cesium.Credit(d.source?.provider==='Radar-DPC'?'Radar-DPC CC BY-SA 4.0 · I.R.I.D.E.':'EUMETNET OPERA CC BY 4.0 · I.R.I.D.E.',true)});
  const next=viewer.imageryLayers.addImageryProvider(provider);next.alpha=.75;next.show=overlayEnabled;
  if(radarLayer)viewer.imageryLayers.remove(radarLayer);radarLayer=next;overlayStamp=d.timestamp;
  overlayStatus.textContent='Radar 2D · '+d.timestamp+' · '+(d.source?.provider==='Radar-DPC'?'Radar-DPC CC BY-SA 4.0':'EUMETNET OPERA CC BY 4.0');
