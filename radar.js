@@ -42,7 +42,39 @@ let radarLayer=null;
 const region={west:10.5,east:15,south:40.5,north:43.3};
 function regional(c){const p=[[c.lat,c.lon],...(c.perimeter||[])].filter(x=>Array.isArray(x)&&x.length>=2&&x.every(Number.isFinite));return p.length&&Math.min(...p.map(x=>x[0]))<=region.north&&Math.max(...p.map(x=>x[0]))>=region.south&&Math.min(...p.map(x=>x[1]))<=region.east&&Math.max(...p.map(x=>x[1]))>=region.west}
 function radarCentroidIcon(dbz,flash){const n=dbz>=35?3:dbz>=25?2:1;const drops=Array.from({length:n},(_,i)=>'<path transform="translate('+ (24+(i-(n-1)/2)*13) +' 0)" d="M0 5 C-3 11 -7 16 -7 21 A7 7 0 0 0 7 21 C7 16 3 11 0 5Z" fill="#39caff" stroke="#075b9c" stroke-width="1.5"/>').join('');return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="44" viewBox="0 0 48 44">'+drops+(dbz>45?'<path d="M26 23 L17 34 H24 L21 43 L34 30 H27 L31 23Z" fill="'+(flash?'#fff176':'#e6a900')+'" stroke="#8a6500" stroke-width="1"/>':'')+'</svg>');}
-async function refreshRadar(){try{const res=await fetch(irideBase+'iride.json',{cache:'no-cache'});if(!res.ok)throw Error('IRIDE '+res.status);const d=await res.json();if(!Array.isArray(d.cells)||!Number.isFinite(Date.parse(d.timestamp)))throw Error('schema');void refreshObservedOverlay(d);window.irideV11Data?.(d);const cells=d.cells.filter(regional);radarEntities.entities.removeAll();for(const c of cells){radarEntities.entities.add({position:Cesium.Cartesian3.fromDegrees(c.lon,c.lat),billboard:{image:Number(c.max_dbz)>45?new Cesium.CallbackProperty(time=>radarCentroidIcon(Number(c.max_dbz),Math.floor(time.secondsOfDay*2)%2===0),false):radarCentroidIcon(Number(c.max_dbz),false),width:38,height:35,heightReference:Cesium.HeightReference.CLAMP_TO_GROUND,verticalOrigin:Cesium.VerticalOrigin.BOTTOM},name:c.id,description:'DBZH max: '+Number(c.max_dbz)+' · centroide radar 2D · simbolo di intensità radar, non rilevamento fulmini'});for(const [key,color] of [['real',Cesium.Color.CYAN],['predictive_30m',Cesium.Color.YELLOW],['predictive_60m',Cesium.Color.ORANGE],['predictive_180m',Cesium.Color.RED]]){const v=c.vectors?.[key];if(Array.isArray(v)&&v.length>=2&&v.every(p=>Array.isArray(p)&&p.length>=2&&p.every(Number.isFinite)))radarEntities.entities.add({polyline:{positions:Cesium.Cartesian3.fromDegreesArray(v.flatMap(p=>[p[1],p[0]])),width:3,material:color,clampToGround:true}})}}const age=Math.max(0,Math.round((Date.now()-Date.parse(d.timestamp))/60000));radarStatus.textContent='IRIDE · '+d.timestamp+' · '+age+' min · '+cells.length+' celle nel riquadro Lazio esteso'+(age>60?' · DATI NON RECENTI':'')+' · '+(d.source?.attribution||'EUMETNET OPERA CC BY 4.0');}catch(e){radarStatus.textContent='IRIDE non disponibile; eventuali dati precedenti conservati. '+e.message}}
+
+ // Conservative snow estimate: only observed radar centroids on actual mountain terrain.
+ let snowGeneration=0;
+ const snowIcon='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="44" viewBox="0 0 48 44"><g stroke="white" stroke-width="2.5" stroke-linecap="round" fill="none" transform="translate(24 20)"><path d="M-12 0H12 M-6 -10.4L6 10.4 M-6 10.4L6 -10.4 M-8 0L-11 -4 M-8 0L-11 4 M8 0L11 -4 M8 0L11 4 M-4 -7L-9 -7 M-4 -7L-2 -12 M4 7L9 7 M4 7L2 12 M-4 7L-9 7 M-4 7L-2 12 M4 -7L9 -7 M4 -7L2 -12"/></g></svg>');
+ async function classifySnow(d, candidates, generation){
+ try{
+ const stamp=Date.parse(d.timestamp);
+ if(Date.now()-stamp>2700000||stamp>Date.now()+300000||!candidates.length||viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider)return;
+ const chosen=candidates.filter(({c})=>Number(c.max_dbz)>=20&&Number(c.max_dbz)<45&&Number.isFinite(c.lat)&&Number.isFinite(c.lon)&&c.lat>=region.south&&c.lat<=region.north&&c.lon>=region.west&&c.lon<=region.east).slice(0,12);
+ if(!chosen.length)return;
+ const heights=await Cesium.sampleTerrain(viewer.terrainProvider,10,chosen.map(({c})=>Cesium.Cartographic.fromDegrees(c.lon,c.lat)));
+ const mountain=chosen.map((v,i)=>({...v,h:heights[i]?.height})).filter(v=>Number.isFinite(v.h)&&v.h>=700);
+ if(!mountain.length||generation!==snowGeneration)return;
+ const q=new URLSearchParams({latitude:mountain.map(v=>v.c.lat.toFixed(4)).join(','),longitude:mountain.map(v=>v.c.lon.toFixed(4)).join(','),elevation:mountain.map(v=>Math.round(v.h)).join(','),current:'temperature_2m,relative_humidity_2m,precipitation,snowfall',hourly:'freezing_level_height',timezone:'GMT',forecast_days:'1'});
+ const res=await fetch('https://api.open-meteo.com/v1/forecast?'+q,{signal:AbortSignal.timeout(12000)});if(!res.ok)return;
+ const raw=await res.json(), rows=Array.isArray(raw)?raw:[raw];
+ if(rows.length!==mountain.length||generation!==snowGeneration||Date.now()-stamp>2700000)return;
+ rows.forEach((v,i)=>{
+ const a=v.current,h=v.hourly,m=mountain[i];if(!a||!h||!Array.isArray(h.time)||!Array.isArray(h.freezing_level_height))return;
+ const t=Date.parse(a.time+'Z');if(!Number.isFinite(t)||Math.abs(t-stamp)>3600000)return;
+ const j=h.time.findIndex(x=>Date.parse(x+'Z')===Math.floor(t/3600000)*3600000);
+ const z=h.freezing_level_height[j],temp=a.temperature_2m,rh=a.relative_humidity_2m;
+ if(![z,temp,rh,a.precipitation,a.snowfall].every(Number.isFinite)||rh<70||rh>100||temp>0||a.precipitation<=0||a.snowfall<=0||m.h<z+100)return;
+ // Require model snowfall and subfreezing surface, above freezing level with margin.
+ m.entity.billboard.image=snowIcon;
+ m.entity.billboard.color=new Cesium.CallbackProperty(time=>Cesium.Color.WHITE.withAlpha(.65+.35*(.5+.5*Math.sin(time.secondsOfDay*Math.PI))),false);
+ m.entity.description='Neve stimata al suolo (criteri prudenziali, non osservazione diretta) · quota DEM '+Math.round(m.h)+' m · Open-Meteo CC BY 4.0 · I.R.I.D.E.';
+ });
+ viewer.scene.requestRender();
+ }catch(e){/* Preserve existing rain symbols on unavailable data. */}
+ }
+
+async function refreshRadar(){const generation=++snowGeneration;try{const res=await fetch(irideBase+'iride.json',{cache:'no-cache'});if(!res.ok)throw Error('IRIDE '+res.status);const d=await res.json();if(!Array.isArray(d.cells)||!Number.isFinite(Date.parse(d.timestamp)))throw Error('schema');void refreshObservedOverlay(d);window.irideV11Data?.(d);const cells=d.cells.filter(regional);radarEntities.entities.removeAll();const snowCandidates=[];for(const c of cells){const entity=radarEntities.entities.add({position:Cesium.Cartesian3.fromDegrees(c.lon,c.lat),billboard:{image:Number(c.max_dbz)>45?new Cesium.CallbackProperty(time=>radarCentroidIcon(Number(c.max_dbz),Math.floor(time.secondsOfDay*2)%2===0),false):radarCentroidIcon(Number(c.max_dbz),false),width:38,height:35,heightReference:Cesium.HeightReference.CLAMP_TO_GROUND,verticalOrigin:Cesium.VerticalOrigin.BOTTOM},name:c.id,description:'DBZH max: '+Number(c.max_dbz)+' · centroide radar 2D · simbolo di intensità radar, non rilevamento fulmini'});snowCandidates.push({c,entity});for(const [key,color] of [['real',Cesium.Color.CYAN],['predictive_30m',Cesium.Color.YELLOW],['predictive_60m',Cesium.Color.ORANGE],['predictive_180m',Cesium.Color.RED]]){const v=c.vectors?.[key];if(Array.isArray(v)&&v.length>=2&&v.every(p=>Array.isArray(p)&&p.length>=2&&p.every(Number.isFinite)))radarEntities.entities.add({polyline:{positions:Cesium.Cartesian3.fromDegreesArray(v.flatMap(p=>[p[1],p[0]])),width:3,material:color,clampToGround:true}})}}void classifySnow(d,snowCandidates,generation);const age=Math.max(0,Math.round((Date.now()-Date.parse(d.timestamp))/60000));radarStatus.textContent='IRIDE · '+d.timestamp+' · '+age+' min · '+cells.length+' celle nel riquadro Lazio esteso'+(age>60?' · DATI NON RECENTI':'')+' · '+(d.source?.attribution||'EUMETNET OPERA CC BY 4.0');}catch(e){radarStatus.textContent='IRIDE non disponibile; eventuali dati precedenti conservati. '+e.message}}
 const volumeStatus=document.createElement('small');document.querySelector('header').append(volumeStatus);
 let volumePrimitive=null, volumeBusy=false;
 const volumeButton=document.createElement('button');volumeButton.textContent='Radar 3D';document.querySelector('header').append(volumeButton);
